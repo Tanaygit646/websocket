@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<body>
+
+<h2>WebSocket Test</h2>
+
+<input id="message" type="text" placeholder="Enter message">
+<button onclick="sendMessage()">Send</button>
+
+<p id="result"></p>
+
+<script>
+    const socket = new WebSocket("ws://127.0.0.1:8000/ws");
+
+    socket.onopen = () => {
+        console.log("Connected to WebSocket");
+    };
+
+    socket.onmessage = (event) => {
+        document.getElementById("result").innerText =
+            "Server: " + event.data;
+    };
+
+    function sendMessage() {
+        const message = document.getElementById("message").value;
+        socket.send(message);
+    }
+</script>
+
+</body>
+</html>
