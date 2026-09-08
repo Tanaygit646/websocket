@@ -22,3 +22,8 @@ async def hello_code():
     return{
         "message":"home page"
     }
+@app.get("/welcome")
+async def hello_code():
+    return{
+        "message":"welcome page"
+    }
