@@ -1,31 +1,47 @@
 <!DOCTYPE html>
 <html>
+<head>
+    <title>WebSocket Echo</title>
+</head>
+
 <body>
 
-<h2>WebSocket Test</h2>
+    <h1>WebSocket Echo Test</h1>
 
-<input id="message" type="text" placeholder="Enter message">
-<button onclick="sendMessage()">Send</button>
+    <input id="message" type="text" placeholder="Enter message">
 
-<p id="result"></p>
+    <button onclick="sendMessage()">Send</button>
 
-<script>
-    const socket = new WebSocket("ws://127.0.0.1:8000/ws");
+    <p id="status">Disconnected</p>
 
-    socket.onopen = () => {
-        console.log("Connected to WebSocket");
-    };
+    <h3>Server Response:</h3>
+    <p id="response"></p>
 
-    socket.onmessage = (event) => {
-        document.getElementById("result").innerText =
-            "Server: " + event.data;
-    };
 
-    function sendMessage() {
-        const message = document.getElementById("message").value;
-        socket.send(message);
-    }
-</script>
+    <script>
+
+        const ws = new WebSocket("ws://127.0.0.1:8000/ws");
+
+        ws.onopen = () => {
+            document.getElementById("status").innerText = "Connected";
+        };
+
+        ws.onmessage = (event) => {
+            document.getElementById("response").innerText = event.data;
+        };
+
+        ws.onclose = () => {
+            document.getElementById("status").innerText = "Disconnected";
+        };
+
+        function sendMessage() {
+
+            const message = document.getElementById("message").value;
+
+            ws.send(message);
+        }
+
+    </script>
 
 </body>
 </html>
