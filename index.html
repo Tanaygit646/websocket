@@ -18,30 +18,19 @@
     <p id="response"></p>
 
 
-    <script>
+   <script>
+    const username = prompt("Enter your name:") || "Guest" + Math.floor(Math.random() * 1000);
+    const ws = new WebSocket(`ws://127.0.0.1:8000/ws/${username}`);
 
-        const ws = new WebSocket("ws://127.0.0.1:8000/ws");
+    ws.onopen = () => {
+        document.getElementById("status").innerText = `Connected as ${username}`;
+    };
 
-        ws.onopen = () => {
-            document.getElementById("status").innerText = "Connected";
-        };
-
-        ws.onmessage = (event) => {
-            document.getElementById("response").innerText = event.data;
-        };
-
-        ws.onclose = () => {
-            document.getElementById("status").innerText = "Disconnected";
-        };
-
-        function sendMessage() {
-
-            const message = document.getElementById("message").value;
-
-            ws.send(message);
-        }
-
-    </script>
+    ws.onmessage = (event) => {
+        const p = document.getElementById("response");
+        p.innerText += event.data + "\n";
+    };
+</script>
 
 </body>
 </html>
