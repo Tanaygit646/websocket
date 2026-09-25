@@ -174,8 +174,12 @@
             addLog(`You → ${data.to}: ${data.content}`);
           } else if (data.type === "error") {
             addLog(`⚠️ ${data.message}`);
+          } else if (data.message) {
+            addLog(data.message);
+          } else if (data.content) {
+            addLog(data.content);
           } else {
-            addLog(JSON.stringify(data, null, 2));
+            addLog("⚠️ Received an unrecognized message");
           }
         };
 
@@ -246,19 +250,21 @@
           // For now your room backend
           // still expects the old message format.
 
-          ws.send(message);
-
-          addLog(`You: ${message}`);
+          const data = {
+            type: "message",
+            content: message
+          };
+          ws.send(JSON.stringify(data));
         }
 
         // --------------------------------
         // RANDOM CHAT
         // --------------------------------
         else if (mode === "random") {
-          // For now your random backend
-          // still expects the old message format.
-
-          ws.send(message);
+          ws.send(JSON.stringify({
+            type: "message",
+            content: message,
+          }));
 
           addLog(`You: ${message}`);
         }

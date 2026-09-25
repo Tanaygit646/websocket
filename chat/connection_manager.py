@@ -38,3 +38,4 @@ class ConnectionManager:
         websocket = self.active_connections[client_id]
         await websocket.send_json(message)
         return True
+

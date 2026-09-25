@@ -4,3 +4,4 @@ class ChatMessage(BaseModel):
     type:str
     to:str
     content:str
+
