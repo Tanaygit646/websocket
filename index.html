@@ -1,108 +1,310 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
-<head>
+  <head>
     <title>WebSocket Test Client</title>
-    <style>
-        body { font-family: sans-serif; max-width: 600px; margin: 40px auto; }
-        #response { white-space: pre-line; border: 1px solid #ccc; padding: 10px; height: 300px; overflow-y: auto; margin-top: 10px; }
-        button { margin-left: 5px; }
-    </style>
-</head>
-<body>
 
+    <style>
+      body {
+        font-family: sans-serif;
+        max-width: 600px;
+        margin: 40px auto;
+      }
+
+      input,
+      select,
+      button {
+        padding: 8px;
+        margin-top: 5px;
+      }
+
+      #response {
+        white-space: pre-line;
+        border: 1px solid #ccc;
+        padding: 10px;
+        height: 300px;
+        overflow-y: auto;
+        margin-top: 10px;
+      }
+
+      button {
+        margin-left: 5px;
+      }
+    </style>
+  </head>
+
+  <body>
     <h1>WebSocket Test Client</h1>
 
     <div id="setup">
-        <label>Mode:
-            <select id="mode">
-                <option value="global">Global Chat (+ /whisper)</option>
-                <option value="room">Room / Group</option>
-                <option value="random">Random Pairing (Next)</option>
-            </select>
-        </label>
-        <br><br>
-        <label>Your name: <input id="username" type="text" placeholder="e.g. Alice"></label>
-        <br><br>
-        <label id="roomLabel" style="display:none;">Room name: <input id="roomName" type="text" placeholder="e.g. general"></label>
-        <br><br>
-        <button onclick="connect()">Connect</button>
-        <button id="nextBtn" onclick="nextStranger()" style="display:none;">Next Stranger</button>
+      <label>
+        Mode:
+        <select id="mode">
+          <option value="global">Global Chat</option>
+          <option value="room">Room / Group</option>
+          <option value="random">Random Pairing</option>
+        </select>
+      </label>
+
+      <br /><br />
+
+      <label>
+        Your name:
+        <input id="username" type="text" placeholder="e.g. Tanay" />
+      </label>
+
+      <br /><br />
+
+      <!-- Receiver for personal chat -->
+      <label id="receiverLabel">
+        Send to:
+        <input id="receiver" type="text" placeholder="e.g. Rahul" />
+      </label>
+
+      <br /><br />
+
+      <!-- Room -->
+      <label id="roomLabel" style="display: none">
+        Room name:
+        <input id="roomName" type="text" placeholder="e.g. general" />
+      </label>
+
+      <br /><br />
+
+      <button onclick="connect()">Connect</button>
+
+      <button id="nextBtn" onclick="nextStranger()" style="display: none">
+        Next Stranger
+      </button>
     </div>
 
     <p id="status">Disconnected</p>
 
-    <input id="message" type="text" placeholder="Type a message (or /whisper name text)">
+    <input id="message" type="text" placeholder="Type your message" />
+
     <button onclick="sendMessage()">Send</button>
 
     <h3>Activity Log:</h3>
+
     <div id="response"></div>
 
     <script>
-        let ws;
+      let ws;
 
-        document.getElementById("mode").addEventListener("change", (e) => {
-            document.getElementById("roomLabel").style.display = e.target.value === "room" ? "inline" : "none";
-            document.getElementById("nextBtn").style.display = e.target.value === "random" ? "inline" : "none";
-        });
+      // --------------------------------
+      // MODE CHANGE
+      // --------------------------------
 
-        function buildUrl() {
-            const mode = document.getElementById("mode").value;
-            const username = document.getElementById("username").value || "Guest" + Math.floor(Math.random() * 1000);
-            const room = document.getElementById("roomName").value || "general";
+      document.getElementById("mode").addEventListener("change", (e) => {
+        const mode = e.target.value;
 
-            if (mode === "global") {
-                return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}`;
-            } else if (mode === "room") {
-                return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}/${encodeURIComponent(username)}`;
-            } else {
-                return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
-            }
+        // Room input
+        document.getElementById("roomLabel").style.display =
+          mode === "room" ? "inline" : "none";
+
+        // Receiver input
+        document.getElementById("receiverLabel").style.display =
+          mode === "global" ? "inline" : "none";
+
+        // Next stranger button
+        document.getElementById("nextBtn").style.display =
+          mode === "random" ? "inline" : "none";
+      });
+
+      // --------------------------------
+      // BUILD WEBSOCKET URL
+      // --------------------------------
+
+      function buildUrl() {
+        const mode = document.getElementById("mode").value;
+
+        const username =
+          document.getElementById("username").value ||
+          "Guest" + Math.floor(Math.random() * 1000);
+
+        const room = document.getElementById("roomName").value || "general";
+
+        if (mode === "global") {
+          return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}`;
+        } else if (mode === "room") {
+          return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}/${encodeURIComponent(username)}`;
+        } else {
+          return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
+        }
+      }
+
+      // --------------------------------
+      // CONNECT
+      // --------------------------------
+
+      function connect() {
+        const url = buildUrl();
+
+        ws = new WebSocket(url);
+
+        ws.onopen = () => {
+          document.getElementById("status").innerText = `Connected (${url})`;
+
+          addLog("✅ Connected");
+        };
+
+        // --------------------------------
+        // RECEIVE MESSAGE
+        // --------------------------------
+
+        ws.onmessage = (event) => {
+          let data;
+
+          try {
+            data = JSON.parse(event.data);
+          } catch {
+            addLog(event.data);
+            return;
+          }
+
+          if (typeof data === "string") {
+            addLog(data);
+            return;
+          }
+
+          console.log("Received:", data);
+
+          if (data.type === "message") {
+            addLog(`${data.from}: ${data.content}`);
+          } else if (data.type === "message_sent") {
+            addLog(`You → ${data.to}: ${data.content}`);
+          } else if (data.type === "error") {
+            addLog(`⚠️ ${data.message}`);
+          } else {
+            addLog(JSON.stringify(data, null, 2));
+          }
+        };
+
+        ws.onclose = () => {
+          document.getElementById("status").innerText = "Disconnected";
+
+          addLog("❌ Disconnected");
+        };
+
+        ws.onerror = (err) => {
+          console.error("WebSocket error:", err);
+
+          addLog("⚠️ WebSocket error");
+        };
+      }
+
+      // --------------------------------
+      // SEND MESSAGE
+      // --------------------------------
+
+      function sendMessage() {
+        const input = document.getElementById("message");
+
+        const message = input.value.trim();
+
+        if (!message) {
+          return;
         }
 
-        function connect() {
-            const url = buildUrl();
-            ws = new WebSocket(url);
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          addLog("⚠️ WebSocket is not connected");
 
-            ws.onopen = () => {
-                document.getElementById("status").innerText = `Connected (${url})`;
-            };
-
-            ws.onmessage = (event) => {
-                const log = document.getElementById("response");
-                log.innerText += event.data + "\n";
-                log.scrollTop = log.scrollHeight;
-            };
-
-            ws.onclose = () => {
-                document.getElementById("status").innerText = "Disconnected";
-            };
-
-            ws.onerror = (err) => {
-                console.error("WebSocket error:", err);
-            };
+          return;
         }
 
-        function sendMessage() {
-            const input = document.getElementById("message");
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(input.value);
-            }
-            input.value = "";
+        const mode = document.getElementById("mode").value;
+
+        // --------------------------------
+        // GLOBAL CHAT
+        // --------------------------------
+
+        if (mode === "global") {
+          const receiver = document.getElementById("receiver").value.trim();
+
+          if (!receiver) {
+            addLog("⚠️ Enter receiver name");
+
+            return;
+          }
+
+          const data = {
+            type: "message",
+
+            to: receiver,
+
+            content: message,
+          };
+
+          ws.send(JSON.stringify(data));
+
+          addLog(`You → ${receiver}: ${message}`);
         }
 
-        document.getElementById("message").addEventListener("keydown", (e) => {
-            if (e.key === "Enter") sendMessage();
-        });
+        // --------------------------------
+        // ROOM
+        // --------------------------------
+        else if (mode === "room") {
+          // For now your room backend
+          // still expects the old message format.
 
-        function nextStranger() {
-            if (ws) ws.close();
-            document.getElementById("response").innerText = "";
-            // force a new random identity so the server treats this as a fresh connection
-            const username = "user_" + Math.floor(Math.random() * 100000);
-            document.getElementById("username").value = username;
-            connect();
+          ws.send(message);
+
+          addLog(`You: ${message}`);
         }
+
+        // --------------------------------
+        // RANDOM CHAT
+        // --------------------------------
+        else if (mode === "random") {
+          // For now your random backend
+          // still expects the old message format.
+
+          ws.send(message);
+
+          addLog(`You: ${message}`);
+        }
+
+        input.value = "";
+      }
+
+      // --------------------------------
+      // NEXT STRANGER
+      // --------------------------------
+
+      function nextStranger() {
+        if (ws) {
+          ws.close();
+        }
+
+        document.getElementById("response").innerText = "";
+
+        const username = "user_" + Math.floor(Math.random() * 100000);
+
+        document.getElementById("username").value = username;
+
+        connect();
+      }
+
+      // --------------------------------
+      // LOG
+      // --------------------------------
+
+      function addLog(message) {
+        const log = document.getElementById("response");
+
+        log.innerText += message + "\n";
+
+        log.scrollTop = log.scrollHeight;
+      }
+
+      // --------------------------------
+      // ENTER TO SEND
+      // --------------------------------
+
+      document.getElementById("message").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          sendMessage();
+        }
+      });
     </script>
-
-</body>
+  </body>
 </html>

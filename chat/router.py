@@ -1,7 +1,7 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-
-from websocket.connection_manager import ConnectionManager
-from websocket.message_handler import MessageHandler
+import json
+from chat.connection_manager import ConnectionManager
+from chat.message_handler import MessageHandler
 
 router = APIRouter()
 
@@ -21,7 +21,7 @@ async def websocket_connection(
 
     try:
         while True:
-            message = await websocket.receive_text()
+            message = await websocket.receive_json()
             await message_handler.handle(client_id, message)
 
     except WebSocketDisconnect:

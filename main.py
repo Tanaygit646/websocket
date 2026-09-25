@@ -1,6 +1,6 @@
 from fastapi import FastAPI
-from websocket.connection_manager import ConnectionManager
-from websocket.message_handler import MessageHandler
+from chat.connection_manager import ConnectionManager
+from chat.message_handler import MessageHandler
 from rooms.router import router as room_router 
 from chat.router import router as chat_router
 from random_chat.router import router as random_chat_router
