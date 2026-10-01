@@ -1,5 +1,6 @@
 from .roomManager import room_manager
 from fastapi import APIRouter,WebSocket,WebSocketDisconnect
+from .schemas import RoomMessage
 
 router = APIRouter()
 room_manager = room_manager()
@@ -13,7 +14,8 @@ async def room_chat(websocket: WebSocket, room_id: str, client_id: str):
 
     try:
         while True:
-            message = await websocket.receive_text()
+            data = await websocket.receive_json()
+            message = RoomMessage(**data)
             await room_manager.broadcast_room(room_id, f"{client_id}: {message}")
     except WebSocketDisconnect:
         room_manager.leave_room(room_id, client_id)
