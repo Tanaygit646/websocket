@@ -11,7 +11,6 @@ from database import models
 
 app = FastAPI()
 
-Base.metadata.create_all(bind=engine)
 app.include_router(room_router)
 app.include_router(chat_router)
 app.include_router(random_chat_router)
