@@ -3,7 +3,18 @@ import os
 import jwt
 from dotenv import load_dotenv
 from fastapi import HTTPException, status
+from fastapi import websocket
 
+async def authenticate_websocket(websocket:websocket,token:str):
+    try:
+        payload = decode_access_token(token)
+        user_id = payload.get("sub")
+        if user_id is None:
+            await websocket.close(code=1000)
+            return None
+    except Exception:
+        await websocket.close(code=1000)
+        return None
 
 password_hash = PasswordHash.recommended()
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
