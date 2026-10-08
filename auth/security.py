@@ -3,17 +3,18 @@ import os
 import jwt
 from dotenv import load_dotenv
 from fastapi import HTTPException, status
-from fastapi import websocket
-
-async def authenticate_websocket(websocket:websocket,token:str):
+from fastapi import WebSocket
+load_dotenv()
+async def authenticate_websocket(websocket:WebSocket,token:str):
     try:
         payload = decode_access_token(token)
         user_id = payload.get("sub")
         if user_id is None:
-            await websocket.close(code=1000)
+            await websocket.close(code=1008)
             return None
+        return int(user_id)
     except Exception:
-        await websocket.close(code=1000)
+        await websocket.close(code=1008)
         return None
 
 password_hash = PasswordHash.recommended()

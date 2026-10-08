@@ -86,10 +86,16 @@
     <h3>Activity Log:</h3>
 
     <div id="response"></div>
+    <label>
+  JWT Token:
+  <input id="token" type="text" placeholder="Paste your JWT token" style="width: 400px;" />
+</label>
+
+<br /><br />
 
     <script>
       let ws;
-
+      let token="";
       // --------------------------------
       // MODE CHANGE
       // --------------------------------
@@ -115,22 +121,28 @@
       // --------------------------------
 
       function buildUrl() {
-        const mode = document.getElementById("mode").value;
+  const mode = document.getElementById("mode").value;
 
-        const username =
-          document.getElementById("username").value ||
-          "Guest" + Math.floor(Math.random() * 1000);
+  const username =
+    document.getElementById("username").value ||
+    "Guest" + Math.floor(Math.random() * 1000);
 
-        const room = document.getElementById("roomName").value || "general";
+  const room = document.getElementById("roomName").value || "general";
 
-        if (mode === "global") {
-          return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}`;
-        } else if (mode === "room") {
-          return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}/${encodeURIComponent(username)}`;
-        } else {
-          return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
-        }
-      }
+  if (mode === "global") {
+    const token = document.getElementById("token").value.trim();
+
+    return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}?token=${encodeURIComponent(token)}`;
+
+  } else if (mode === "room") {
+
+    return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}/${encodeURIComponent(username)}`;
+
+  } else {
+
+    return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
+  }
+}
 
       // --------------------------------
       // CONNECT
@@ -274,7 +286,7 @@
 
       // --------------------------------
       // NEXT STRANGER
-      // --------------------------------
+      // --------------------------------a
 
       function nextStranger() {
         if (ws) {
