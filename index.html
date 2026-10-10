@@ -87,15 +87,20 @@
 
     <div id="response"></div>
     <label>
-  JWT Token:
-  <input id="token" type="text" placeholder="Paste your JWT token" style="width: 400px;" />
-</label>
+      JWT Token:
+      <input
+        id="token"
+        type="text"
+        placeholder="Paste your JWT token"
+        style="width: 400px"
+      />
+    </label>
 
-<br /><br />
+    <br /><br />
 
     <script>
       let ws;
-      let token="";
+      let token = "";
       // --------------------------------
       // MODE CHANGE
       // --------------------------------
@@ -121,29 +126,33 @@
       // --------------------------------
 
       function buildUrl() {
-  const mode = document.getElementById("mode").value;
+    const mode = document.getElementById("mode").value;
 
-  const username =
-    document.getElementById("username").value ||
-    "Guest" + Math.floor(Math.random() * 1000);
+    const username =
+        document.getElementById("username").value ||
+        "Guest" + Math.floor(Math.random() * 1000);
 
-  const room = document.getElementById("roomName").value || "general";
+    const room =
+        document.getElementById("roomName").value || "general";
 
-  if (mode === "global") {
-    const token = document.getElementById("token").value.trim();
+    const tokenInput = document.getElementById("token");
 
-    return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}?token=${encodeURIComponent(token)}`;
+    console.log("Token input element:", tokenInput);
+    console.log("Token input value:", tokenInput?.value);
+    console.log("Token length:", tokenInput?.value.trim().length);
 
-  } else if (mode === "room") {
+    const token = tokenInput?.value.trim() || "";
 
-    return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}/${encodeURIComponent(username)}`;
+    if (mode === "global") {
+        return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}?token=${encodeURIComponent(token)}`;
+    }
 
-  } else {
-
-    return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
-  }
+    if (mode === "room") {
+    return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}?token=${encodeURIComponent(token)}`;
 }
 
+    return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
+}
       // --------------------------------
       // CONNECT
       // --------------------------------
@@ -264,7 +273,7 @@
 
           const data = {
             type: "message",
-            message: message
+            message: message,
           };
           ws.send(JSON.stringify(data));
         }
@@ -273,10 +282,12 @@
         // RANDOM CHAT
         // --------------------------------
         else if (mode === "random") {
-          ws.send(JSON.stringify({
-            type: "message",
-            content: message,
-          }));
+          ws.send(
+            JSON.stringify({
+              type: "message",
+              content: message,
+            }),
+          );
 
           addLog(`You: ${message}`);
         }

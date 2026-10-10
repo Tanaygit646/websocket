@@ -1,22 +1,70 @@
 from .roomManager import room_manager
-from fastapi import APIRouter,WebSocket,WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from .schemas import RoomMessage
+from auth.security import authenticate_websocket
+from database.database import sessionlocal
+from database.models import User
+from sqlalchemy.orm import Session
 
 router = APIRouter()
 room_manager = room_manager()
 
-@router.websocket("/ws/room/{room_id}/{client_id}")
-async def room_chat(websocket: WebSocket, room_id: str, client_id: str):
-    await websocket.accept()
-    if not await room_manager.join_room(room_id, client_id, websocket):
+
+@router.websocket("/ws/room/{room_id}")
+async def room_chat(
+    websocket: WebSocket,
+    room_id: str
+):
+    print("ROOM WEBSOCKET FUNCTION CALLED")
+
+    token = websocket.query_params.get("token")
+    print("Token exist:-", bool(token))
+
+    if not token:
+        await websocket.close(code=1008)
         return
-    await room_manager.broadcast_room(room_id, f"🟢 {client_id} has joined '{room_id}'")
+    user_id = await authenticate_websocket(websocket, token)
+    print("The user_id:-", user_id)
+
+    if user_id is None:
+        return
+    db=sessionlocal()
+    try:
+        db_user = db.query(User).filter(User.id==user_id).first()
+
+        if db_user is None:
+            await websocket.close(code=1008)
+            return
+        username = db_user.username
+    finally:
+        db.close()
+
+    await websocket.accept()
+
+    if not await room_manager.join_room(
+        room_id, username, websocket
+    ):
+        return
+
+    await room_manager.broadcast_room(
+        room_id,
+        f"🟢 {username} has joined '{room_id}'"
+    )
 
     try:
         while True:
             data = await websocket.receive_json()
             message = RoomMessage(**data)
-            await room_manager.broadcast_room(room_id, f"{client_id}: {message}")
+
+            await room_manager.broadcast_room(
+                room_id,
+                f"{username}: {message}"
+            )
+
     except WebSocketDisconnect:
         room_manager.leave_room(room_id, client_id)
-        await room_manager.broadcast_room(room_id, f"🔴 {client_id} has left '{room_id}'")
+
+        await room_manager.broadcast_room(
+            room_id,
+            f"🔴 {username} has left '{room_id}'"
+        )
