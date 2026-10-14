@@ -126,33 +126,32 @@
       // --------------------------------
 
       function buildUrl() {
-    const mode = document.getElementById("mode").value;
+        const mode = document.getElementById("mode").value;
 
-    const username =
-        document.getElementById("username").value ||
-        "Guest" + Math.floor(Math.random() * 1000);
+        const username =
+          document.getElementById("username").value ||
+          "Guest" + Math.floor(Math.random() * 1000);
 
-    const room =
-        document.getElementById("roomName").value || "general";
+        const room = document.getElementById("roomName").value || "general";
 
-    const tokenInput = document.getElementById("token");
+        const tokenInput = document.getElementById("token");
 
-    console.log("Token input element:", tokenInput);
-    console.log("Token input value:", tokenInput?.value);
-    console.log("Token length:", tokenInput?.value.trim().length);
+        console.log("Token input element:", tokenInput);
+        console.log("Token input value:", tokenInput?.value);
+        console.log("Token length:", tokenInput?.value.trim().length);
 
-    const token = tokenInput?.value.trim() || "";
+        const token = tokenInput?.value.trim() || "";
 
-    if (mode === "global") {
-        return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}?token=${encodeURIComponent(token)}`;
-    }
+        if (mode === "global") {
+          return `ws://127.0.0.1:8000/ws/${encodeURIComponent(username)}?token=${encodeURIComponent(token)}`;
+        }
 
-    if (mode === "room") {
-    return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}?token=${encodeURIComponent(token)}`;
-}
+        if (mode === "room") {
+          return `ws://127.0.0.1:8000/ws/room/${encodeURIComponent(room)}?token=${encodeURIComponent(token)}`;
+        }
 
-    return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
-}
+        return `ws://127.0.0.1:8000/ws/random/${encodeURIComponent(username)}`;
+      }
       // --------------------------------
       // CONNECT
       // --------------------------------
@@ -188,9 +187,10 @@
           }
 
           console.log("Received:", data);
-
           if (data.type === "message") {
-            addLog(`${data.from}: ${data.content}`);
+            addLog(`[${data.timestamp}] ${data.from}: ${data.content}`);
+          } else if (data.type === "system") {
+            addLog(`[${data.timestamp}] ${data.message}`);
           } else if (data.type === "message_sent") {
             addLog(`You → ${data.to}: ${data.content}`);
           } else if (data.type === "error") {

@@ -4,7 +4,6 @@ from .schemas import RoomMessage
 from auth.security import authenticate_websocket
 from database.database import sessionlocal
 from database.models import User
-from sqlalchemy.orm import Session
 
 router = APIRouter()
 room_manager = room_manager()
@@ -48,23 +47,41 @@ async def room_chat(
 
     await room_manager.broadcast_room(
         room_id,
-        f"🟢 {username} has joined '{room_id}'"
+        {
+            "type":"system",
+            "message":f"🟢 {username} has joined '{room_id}'"
+        }
     )
 
     try:
         while True:
             data = await websocket.receive_json()
-            message = RoomMessage(**data)
+            try:
+                message = RoomMessage(**data)
+            except Exception as e:
+                print(f"Invalid statement:-{e}")
+                await websocket.send_json({
+                    "type":"error",
+                    "message":"Invalid user"
+                })
+                continue
 
             await room_manager.broadcast_room(
                 room_id,
-                f"{username}: {message}"
+                {
+                    "type": "message",
+                    "from": username,
+                    "content": message.message
+                }
             )
 
     except WebSocketDisconnect:
-        room_manager.leave_room(room_id, client_id)
+        room_manager.leave_room(room_id, username,websocket)
 
         await room_manager.broadcast_room(
             room_id,
-            f"🔴 {username} has left '{room_id}'"
+            {
+                "type":"system",
+                "message":f"🔴 {username} has left '{room_id}'"
+            }
         )
