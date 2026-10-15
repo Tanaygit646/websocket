@@ -4,6 +4,7 @@ from chat.message_handler import MessageHandler
 from rooms.router import router as room_router 
 from chat.router import router as chat_router
 from random_chat.router import router as random_chat_router
+from friends.router import router as friends_router
 #database fetch
 
 from database.database import engine,Base
@@ -16,6 +17,7 @@ app.include_router(room_router)
 app.include_router(chat_router)
 app.include_router(random_chat_router)
 app.include_router(auth_router)
+app.include_router(friends_router)
 
 @app.get("/")
 async def welcome():
