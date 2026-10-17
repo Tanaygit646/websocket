@@ -63,3 +63,106 @@ def send_friend_request(receiver_id:int , db:Session=Depends(get_db),current_use
         "receiver_id":request.receiver_id,
         "status":request.status
     }
+
+@router.get("/requests/incoming")
+def get_incoming_requests(db:Session=Depends(get_db) , current_user:User=Depends(get_current_user)):
+    requests=(
+        db.query(FriendRequest,User).join(User,FriendRequest.sender_id==User.id)
+        .filter(FriendRequest.receiver_id==current_user.id,FriendRequest.status=="pending").all()
+    )
+    return[
+        {
+            "request_id": request.id,
+            "sender_id": sender.id,
+            "sender_username": sender.username,
+            "status": request.status,
+        }
+        for request, sender in requests
+    ]
+
+@router.put("/requests/{request_id}/accept")
+def accept_friend_request(request_id:int,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+    friend_request=(
+        db.query(FriendRequest).filter(
+            FriendRequest.id==request_id,
+            FriendRequest.receiver_id==current_user.id,
+            FriendRequest.status=="pending"
+        ).first()
+    )
+    if friend_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Pending friend request is not found"
+        )
+    friend_request.status="accepted"
+    db.commit()
+    db.refresh(friend_request)
+    return{
+        "message":"Friend Request accepted",
+        "request_id":friend_request.id,
+        "status":friend_request.status
+    }
+
+@router.put("/requests/{request_id}/reject")
+def accept_friend_request(request_id:int,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+    friend_request=(
+        db.query(FriendRequest).filter(
+            FriendRequest.id==request_id,
+            FriendRequest.receiver_id==current_user.id,
+            FriendRequest.status=="pending"
+        ).first()
+    )
+    if friend_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Pending friend request is not found"
+        )
+    friend_request.status="rejected"
+    db.commit()
+    db.refresh(friend_request)
+    return{
+        "message":"Friend Request accepted",
+        "request_id":friend_request.id,
+        "status":friend_request.status
+    }
+@router.get("/")
+def get_friends(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Find all accepted requests involving the current user
+    friendships = (
+        db.query(FriendRequest)
+        .filter(
+            (
+                FriendRequest.sender_id == current_user.id
+            )
+            |
+            (
+                FriendRequest.receiver_id == current_user.id
+            ),
+            FriendRequest.status == "accepted",
+        )
+        .all()
+    )
+
+    friends = []
+
+    for friendship in friendships:
+        # Determine the other user's ID
+        if friendship.sender_id == current_user.id:
+            friend_id = friendship.receiver_id
+        else:
+            friend_id = friendship.sender_id
+
+        # Fetch the friend's user details
+        friend = db.query(User).filter(User.id == friend_id).first()
+
+        if friend:
+            friends.append({
+                "id": friend.id,
+                "username": friend.username,
+                "email": friend.email,
+            })
+
+    return friends
