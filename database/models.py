@@ -1,6 +1,7 @@
-from sqlalchemy import String,ForeignKey
+from sqlalchemy import String,ForeignKey,Text,DateTime  
 from sqlalchemy.orm import Mapped,mapped_column
 from .database import Base
+from datetime import datetime
 
 class User(Base):
     __tablename__="users"
@@ -23,5 +24,33 @@ class FriendRequest(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         default="pending",
+        nullable=False
+    )
+
+class PrivateMessage(Base):
+    __tablename__ = "Private_Messages"
+
+    id:Mapped[int] = mapped_column(
+        primary_key=True,
+        nullable=False
+    )
+    sender_id:Mapped[int] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False
+    )
+
+    receiver_id:Mapped[int] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False
+    )
+
+    content:Mapped[str] = mapped_column(
+        Text,
+        nullable=False
+    )
+
+    created_at:Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
         nullable=False
     )
