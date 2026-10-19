@@ -191,31 +191,121 @@ def get_private_messages(
 logger = logging.getLogger(__name__)
 @router.websocket("/ws/private")
 async def private_chat_websocket(websocket: WebSocket):
+    #Get the JWT token from the WebSocket URL.
     token = websocket.query_params.get("token")
-
     if not token:
         await websocket.close(code=1008)
         return
-
-    user_id = authenticate_private_user(token)
-
+    #Authenticate the user.
+    user_id = await authenticate_websocket(websocket, token)
     if user_id is None:
-        await websocket.close(code=1008)
         return
-
+    #Register this user's WebSocket connection.
     await private_connection_manager.connect(user_id, websocket)
-
     try:
         while True:
+            #Receive a JSON message from the client.
             data = await websocket.receive_json()
+            # Validate the recipient ID.
+            try:
+                receiver_id = int(data.get("receiver_id"))
+            except (ValueError, TypeError, AttributeError):
+                await websocket.send_json({
+                    "type": "error",
+                    "message": "receiver_id must be a valid integer",
+                })
+                continue
+            #Validate the message content.
+            content = data.get("content")
+            if not isinstance(content, str) or not content.strip():
+                await websocket.send_json({
+                    "type": "error",
+                    "message": "Message content cannot be empty",
+                })
+                continue
+            content = content.strip()
+            if len(content) > 5000:
+                await websocket.send_json({
+                    "type": "error",
+                    "message": "Message cannot exceed 5000 characters",
+                })
+                continue
+            if receiver_id == user_id:
+                await websocket.send_json({
+                    "type": "error",
+                    "message": "You cannot message yourself",
+                })
+                continue
+            #Open a database session for this message.
+            db = sessionlocal()
+            try:
+                #Verify that the recipient exists.
+                receiver = (
+                    db.query(User)
+                    .filter(User.id == receiver_id)
+                    .first()
+                )
+
+                if receiver is None:
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": "Recipient not found",
+                    })
+                    continue
+
+                # Verify that both users are accepted friends.
+                if not are_friends(db, user_id, receiver_id):
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": "You can message only accepted friends",
+                    })
+                    continue
+
+                # 6. Save the message in PostgreSQL.
+                new_message = PrivateMessage(
+                    sender_id=user_id,
+                    receiver_id=receiver_id,
+                    content=content,
+                    created_at=datetime.utcnow(),
+                )
+
+                db.add(new_message)
+                db.commit()
+                db.refresh(new_message)
+
+                # Prepare the message payload.
+                message_payload = {
+                    "type": "private_message",
+                    "id": new_message.id,
+                    "sender_id": user_id,
+                    "receiver_id": receiver_id,
+                    "content": new_message.content,
+                    "created_at": new_message.created_at.isoformat(),
+                }
+
+            except Exception:
+                db.rollback()
+                raise
+
+            finally:
+                db.close()
+
+            #Deliver the saved message to the recipient if online.
+            delivered = await private_connection_manager.send_personal_message(
+                receiver_id,
+                message_payload,
+            )
+
+            #Tell the sender that the message was saved.
             await websocket.send_json({
-                "type": "ack",
-                "message": "Message received by server",
-                "data": data,
+                "type": "message_saved",
+                "message": message_payload,
+                "delivered": delivered,
             })
 
     except WebSocketDisconnect:
         pass
 
     finally:
+        #Remove this connection when the user disconnects.
         private_connection_manager.disconnect(user_id, websocket)
