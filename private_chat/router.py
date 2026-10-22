@@ -1,5 +1,5 @@
 from datetime import datetime
-
+from sqlalchemy import update
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -184,6 +184,7 @@ def get_private_messages(
             "receiver_id": message.receiver_id,
             "content": message.content,
             "created_at": message.created_at,
+            "status":message.status
         }
         for message in messages
     ]
@@ -206,6 +207,148 @@ async def private_chat_websocket(websocket: WebSocket):
         while True:
             #Receive a JSON message from the client.
             data = await websocket.receive_json()
+            print("WEBSOCKET EVENT RECEIVED:", data, flush=True)
+
+            if data.get("type")=="delivery_ack":
+                print("DELIVERY ACK RECEIVED:", data)
+                print("AUTHENTICATED USER ID:", user_id)
+                try:
+                    message_id = int(data.get("message_id"))
+                except (TypeError,ValueError):
+                    await websocket.send_json({
+                        "type":"error",
+                        "message":"message_id must be a valid integer"
+                    })
+                    continue
+                db = sessionlocal()
+
+                try:
+                    message = db.query(PrivateMessage).filter(
+                        PrivateMessage.id==message_id , PrivateMessage.receiver_id==user_id 
+                    ).first()
+                    if message is None:
+                        await websocket.send_json({
+                            "type":"error",
+                            "message":"Message not found or not addressed to you"
+                        })
+                        continue
+
+                    if message.status=="sent":
+                        message.status="delivered"
+                        db.commit()
+                        print("MESSAGE STATUS UPDATED:", message.id, message.status)
+
+                    await websocket.send_json({
+                        "type":"error",
+                        "message_id":message.id,
+                        "status":message.status
+                    })
+                        
+                except Exception:
+                    db.rollback()
+                    logger.exception("Failed to process delivery acknowledgement")
+                    await websocket.send_json({
+                        "type":"error",
+                        "message":"Could not process delivery implemented"
+                    })
+                finally:
+                    db.close()
+                continue
+
+            if data.get("type") == "read_ack":
+                try:
+                    message_id = int(data.get("message_id"))
+                except (TypeError, ValueError):
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": "message_id must be a valid integer"
+                    })
+                    continue
+
+                logger.info(
+                    "Received read acknowledgement for message %s from user %s",
+                    message_id,
+                    user_id,
+                )
+                db = sessionlocal()
+
+                try:
+                    message = (
+                        db.query(PrivateMessage)
+                        .filter(
+                            PrivateMessage.id == message_id,
+                            PrivateMessage.receiver_id == user_id
+                        )
+                        .first()
+                    )
+
+                    if message is None:
+                        await websocket.send_json({
+                            "type": "error",
+                            "message": "Message not found or not addressed to you",
+                            "message_id": message_id
+                        })
+                        continue
+
+                    update_result = db.execute(
+                        update(PrivateMessage)
+                        .where(
+                            PrivateMessage.id == message_id,
+                            PrivateMessage.receiver_id == user_id,
+                            PrivateMessage.status.in_(["sent", "delivered"]),
+                        )
+                        .values(status="read")
+                    )
+
+                    db.commit()
+                    db.refresh(message)
+                    logger.info(
+                        "Committed read status for message %s: status=%s rows_updated=%s",
+                        message.id,
+                        message.status,
+                        update_result.rowcount,
+                    )
+
+                    sender_id = message.sender_id
+                    message_read_event = {
+                        "type": "message_read",
+                        "message_id": message.id,
+                        "reader_id": user_id,
+                        "status": message.status,
+                    }
+
+                    await private_connection_manager.send_personal_message(
+                        sender_id,
+                        message_read_event,
+                    )
+
+                    await websocket.send_json({
+                        "type": "read_ack_processed",
+                        "message_id": message.id,
+                        "status": message.status,
+                    })
+
+                except Exception:
+                    db.rollback()
+                    logger.exception("Failed to process read acknowledgement")
+
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": "Could not process read acknowledgement",
+                        "message_id": message_id
+                    })
+
+                finally:
+                    db.close()
+
+                continue
+
+
+
+
+
+
+
             # Validate the recipient ID.
             try:
                 receiver_id = int(data.get("receiver_id"))

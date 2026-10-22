@@ -54,3 +54,9 @@ class PrivateMessage(Base):
         default=datetime.utcnow,
         nullable=False
     )
+    status: Mapped[str]=mapped_column(
+        String(20),
+        default="sent",
+        nullable=False
+    )
+    
