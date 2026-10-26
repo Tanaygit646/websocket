@@ -1,4 +1,4 @@
-#!/home/tanay-saha/Desktop/GITHUB/websocket/.venv/bin/python3
+#!/home/tanay-saha/Desktop/GITHUB/websocket/.venv/bin/python
 # -*- coding: utf-8 -*-
 import re
 import sys

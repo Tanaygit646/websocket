@@ -1,24 +1,37 @@
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker,DeclarativeBase
+from sqlalchemy.orm import sessionmaker, DeclarativeBase
 from dotenv import load_dotenv
 import os
 
 load_dotenv()
 
-DATABASE_URL=os.getenv("DATABASE_URL")
+DATABASE_URL = os.getenv("DATABASE_URL")
 
-engine = create_engine(DATABASE_URL)
+if not DATABASE_URL:
+    raise ValueError("DATABASE_URL is not set in the .env file")
 
-sessionlocal = sessionmaker(
-    bind=engine,autoflush=False,autocommit=False
+engine = create_engine(
+    DATABASE_URL,
+    pool_size=5,
+    max_overflow=10,
+    pool_timeout=30,
+    pool_pre_ping=True,
 )
+
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+)
+
 
 class Base(DeclarativeBase):
     pass
 
+
 def get_db():
-    db=sessionlocal()
+    db = SessionLocal()
     try:
         yield db
     finally:
-        db.close
+        db.close()

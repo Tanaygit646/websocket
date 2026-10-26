@@ -5,15 +5,20 @@ from dotenv import load_dotenv
 from fastapi import HTTPException, status
 from fastapi import WebSocket
 load_dotenv()
-async def authenticate_websocket(websocket:WebSocket,token:str):
+async def authenticate_websocket(websocket: WebSocket, token: str):
     try:
         payload = decode_access_token(token)
         user_id = payload.get("sub")
+
         if user_id is None:
+            print("WebSocket authentication failed: missing sub claim")
             await websocket.close(code=1008)
             return None
+
         return int(user_id)
-    except Exception:
+
+    except Exception as exc:
+        print(f"WebSocket authentication failed: {type(exc).__name__}: {exc}")
         await websocket.close(code=1008)
         return None
 

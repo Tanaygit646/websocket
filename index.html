@@ -372,6 +372,7 @@
       let privateSocket = null;
       const pendingReadAcknowledgements = new Set();
       const inFlightReadAcknowledgements = new Set();
+      const privateMessageElements = new Map();
 
       let selectedFriendId = null;
       let selectedFriendName = "";
@@ -394,11 +395,71 @@
       }
 
       function addPrivateLog(message) {
-        const log = document.getElementById("privateMessages");
+    const log = document.getElementById("privateMessages");
+    const line = document.createElement("div");
 
-        log.textContent += message + "\n";
-        log.scrollTop = log.scrollHeight;
-      }
+    line.textContent = message;
+    line.className = "private-log-line";
+
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+}
+
+function renderPrivateMessage(message, sender, isOwnMessage) {
+    const log = document.getElementById("privateMessages");
+    const messageId = Number(message.id);
+
+    // Reuse an existing message element if we already rendered this ID.
+    let row = privateMessageElements.get(messageId);
+
+    if (!row) {
+        row = document.createElement("div");
+        row.className = "private-log-line";
+        row.dataset.messageId = String(messageId);
+
+        const content = document.createElement("span");
+        content.className = "private-message-content";
+        content.textContent = `${sender}: ${message.content}`;
+
+        const status = document.createElement("span");
+        status.className = "private-message-status";
+        status.textContent = isOwnMessage
+            ? ` · ${message.status || "sent"}`
+            : "";
+
+        row.append(content, status);
+        log.appendChild(row);
+
+        privateMessageElements.set(messageId, row);
+    }
+
+    updatePrivateMessageStatus(messageId, message.status);
+    log.scrollTop = log.scrollHeight;
+}
+
+function updatePrivateMessageStatus(messageId, status) {
+    const row = privateMessageElements.get(Number(messageId));
+
+    if (!row) {
+        return;
+    }
+
+    const statusElement = row.querySelector(".private-message-status");
+
+    if (!statusElement) {
+        return;
+    }
+
+    const normalizedStatus = String(status || "sent").toLowerCase();
+
+    const symbols = {
+        sent: "✓ Sent",
+        delivered: "✓✓ Delivered",
+        read: "✓✓ Read",
+    };
+
+    statusElement.textContent = ` · ${symbols[normalizedStatus] || normalizedStatus}`;
+}
 
       function setGeneralStatus(message, connected = false) {
         const status = document.getElementById("chatStatus");
@@ -1055,6 +1116,7 @@
         }
 
         document.getElementById("privateMessages").textContent = "";
+        privateMessageElements.clear();
         setPrivateStatus("Connecting...");
 
         const url =
@@ -1077,80 +1139,127 @@
           loadPrivateHistory(socket, currentUserId);
         };
 
-        socket.onmessage = (event) => {
-          let data;
-          try {
-            data = JSON.parse(event.data);
-          } catch (error) {
-            console.error("Invalid WebSocket message:", event.data);
-            addPrivateLog(event.data);
-            return;
-          }
+    socket.onmessage = (event) => {
+    let data;
 
-          console.log("Private WebSocket received:", data);
+    try {
+        data = JSON.parse(event.data);
+    } catch (error) {
+        console.error("Invalid WebSocket message:", event.data);
+        addPrivateLog(event.data);
+        return;
+    }
 
-          if (data.type === "private_message") {
-            if (
-              Number(data.sender_id) === Number(selectedFriendId) ||
-              Number(data.receiver_id) === Number(selectedFriendId)
-            ) {
-              const sender =
+    console.log("Private WebSocket received:", data);
+
+    if (data.type === "private_message") {
+
+        // Display messages belonging to the selected conversation.
+        if (
+            Number(data.sender_id) === Number(selectedFriendId) ||
+            Number(data.receiver_id) === Number(selectedFriendId)
+        ) {
+            const sender =
                 Number(data.sender_id) === Number(selectedFriendId)
-                  ? selectedFriendName
-                  : "You";
-              addPrivateLog(`${sender}: ${data.content}`);
-            }
+                    ? selectedFriendName
+                    : "You";
 
-            // The authenticated recipient acknowledges the exact saved message ID.
-            if (
-              Number(data.receiver_id) === currentUserId &&
-              Number.isInteger(Number(data.id)) &&
-              socket.readyState === WebSocket.OPEN
-            ) {
-              console.log("Sending delivery acknowledgement:", data.id);
-              socket.send(JSON.stringify({
-                type: "delivery_ack",
-                message_id: Number(data.id),
-              }));
+            renderPrivateMessage(
+                data,
+                sender,
+                Number(data.sender_id) === Number(currentUserId)
+            );
+        }
 
-              const shouldSendReadAck =
+        // Acknowledge delivery when the current user receives a saved message.
+        if (
+            Number(data.receiver_id) === Number(currentUserId) &&
+            Number.isInteger(Number(data.id)) &&
+            socket.readyState === WebSocket.OPEN
+        ) {
+            const messageId = Number(data.id);
+
+            console.log("Sending delivery acknowledgement:", messageId);
+
+            socket.send(
+                JSON.stringify({
+                    type: "delivery_ack",
+                    message_id: messageId,
+                })
+            );
+
+            // Mark incoming messages as read when they belong to the
+            // currently selected conversation.
+            const shouldSendReadAck =
                 Number(data.sender_id) === Number(selectedFriendId) &&
                 Number(data.receiver_id) === Number(currentUserId);
 
-              if (shouldSendReadAck) {
-                sendReadAcknowledgement(Number(data.id));
-              }
+            if (shouldSendReadAck) {
+                sendReadAcknowledgement(messageId);
             }
-          } else if (data.type === "message_saved") {
-            const message = data.message;
-            if (message) {
-              addPrivateLog(`You: ${message.content} (saved; awaiting delivery acknowledgement)`);
-            } else {
-              addPrivateLog("Message saved.");
-            }
-          } else if (data.type === "delivery_ack_processed") {
-            console.log("Delivery acknowledgement processed:", data);
-            addPrivateLog(`Delivery status for message ${data.message_id}: ${data.status}`);
-          } else if (data.type === "message_read") {
-            console.log("Message read by recipient:", data);
-            addPrivateLog(
-              `Read receipt for message ${data.message_id}: ${data.status} (reader_id=${data.reader_id})`
+        }
+
+    } else if (data.type === "message_saved") {
+
+        // Render the saved message in the sender's own chat log.
+        const message = data.message;
+        console.log("Message saved:", message);
+
+        if (message && message.id != null) {
+            renderPrivateMessage(
+                message,
+                "You",
+                true
             );
-          } else if (data.type === "read_ack_processed") {
-            const messageId = Number(data.message_id);
-            pendingReadAcknowledgements.delete(messageId);
-            inFlightReadAcknowledgements.delete(messageId);
-            console.log("Read acknowledgement processed:", data);
-            addPrivateLog(`Read status for message ${data.message_id}: ${data.status}`);
-          } else if (data.type === "error") {
-            console.error("Private WebSocket error response:", data.message);
-            addPrivateLog(`Error: ${data.message}`);
-          } else if (data.message) {
-            addPrivateLog(data.message);
-          } else {
-            addPrivateLog(JSON.stringify(data));
-          }
-        };
+        } else {
+            console.error("message_saved event did not include a valid message ID:", data);
+        }
+
+    } else if (data.type === "delivery_ack_processed") {
+
+        // Update the status beside the corresponding message.
+        updatePrivateMessageStatus(
+            data.message_id,
+            data.status
+        );
+
+    } else if (data.type === "message_read") {
+
+        // The sender has been notified that the message was read.
+        updatePrivateMessageStatus(
+            data.message_id,
+            data.status
+        );
+
+    } else if (data.type === "read_ack_processed") {
+
+        const messageId = Number(data.message_id);
+
+        pendingReadAcknowledgements.delete(messageId);
+        inFlightReadAcknowledgements.delete(messageId);
+
+        // Update the message's status instead of adding a separate log line.
+        updatePrivateMessageStatus(
+            messageId,
+            data.status
+        );
+
+        console.log("Read acknowledgement processed:", data);
+
+    } else if (data.type === "error") {
+
+        console.error("Private WebSocket error response:", data.message);
+        addPrivateLog(`Error: ${data.message}`);
+
+    } else if (data.message) {
+
+        addPrivateLog(data.message);
+
+    } else {
+
+        console.log("Unhandled WebSocket event:", data);
+    }
+};
 
         socket.onerror = (error) => {
           console.error("Private WebSocket error:", error);
@@ -1377,13 +1486,11 @@ function flushPendingReadAcknowledgements(socket) {
                 ? selectedFriendName
                 : "You";
 
-            const timestamp = message.created_at
-                ? `[${message.created_at}] `
-                : "";
-
-            addPrivateLog(
-                `${timestamp}${sender}: ${message.content}`
-            );
+            renderPrivateMessage(
+    message,
+    sender,
+    Number(message.sender_id) === Number(currentUserId)
+);
 
             if (
                 isFromFriend &&

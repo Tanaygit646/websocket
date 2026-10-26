@@ -11,7 +11,7 @@ import logging
 
 from fastapi import WebSocket, WebSocketDisconnect
 from database.models import User
-from database.database import sessionlocal
+from database.database import SessionLocal
 from auth.security import authenticate_websocket
 
 from private_chat.connection_manager import private_connection_manager
@@ -203,6 +203,7 @@ async def private_chat_websocket(websocket: WebSocket):
         return
     #Register this user's WebSocket connection.
     await private_connection_manager.connect(user_id, websocket)
+    await deliver_pending_messages(user_id, websocket)
     try:
         while True:
             #Receive a JSON message from the client.
@@ -220,7 +221,7 @@ async def private_chat_websocket(websocket: WebSocket):
                         "message":"message_id must be a valid integer"
                     })
                     continue
-                db = sessionlocal()
+                db = SessionLocal()
 
                 try:
                     message = db.query(PrivateMessage).filter(
@@ -239,7 +240,7 @@ async def private_chat_websocket(websocket: WebSocket):
                         print("MESSAGE STATUS UPDATED:", message.id, message.status)
 
                     await websocket.send_json({
-                        "type":"error",
+                        "type":"delivery_ack_processed",
                         "message_id":message.id,
                         "status":message.status
                     })
@@ -270,7 +271,7 @@ async def private_chat_websocket(websocket: WebSocket):
                     message_id,
                     user_id,
                 )
-                db = sessionlocal()
+                db = SessionLocal()
 
                 try:
                     message = (
@@ -380,7 +381,7 @@ async def private_chat_websocket(websocket: WebSocket):
                 })
                 continue
             #Open a database session for this message.
-            db = sessionlocal()
+            db = SessionLocal()
             try:
                 #Verify that the recipient exists.
                 receiver = (
@@ -452,3 +453,30 @@ async def private_chat_websocket(websocket: WebSocket):
     finally:
         #Remove this connection when the user disconnects.
         private_connection_manager.disconnect(user_id, websocket)
+
+
+async def deliver_pending_messages(user_id:int,websocket:WebSocket):
+    db=SessionLocal()
+    try:
+        pending_messages = (
+            db.query(PrivateMessage).
+            filter(
+                PrivateMessage.id==user_id,PrivateMessage.status=="sent"
+            ).
+            order_by(
+                PrivateMessage.created_at,PrivateMessage.id
+            ).all()
+        )
+        for messages in pending_messages:
+            await websocket.send_json({
+                "type":"private_message",
+                "id":messages.id,
+                "sender_id":messages.sender_id,
+                "receiver_id":messages.receiver_id,
+                "created_at":messages.created_at,
+                "content":messages.content
+            })
+    except Exception:
+        logger.exception("Failed to deliver pending messages to user %s",user_id)
+    finally:
+        db.close()
