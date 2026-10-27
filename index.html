@@ -266,7 +266,13 @@
           type="text"
           placeholder="Type your message..."
         />
-
+        <button
+          id="addFriendBtn"
+          onclick="sendRandomFriendRequest()"
+          disabled
+        >
+          Add Friend
+        </button>
         <button onclick="sendGeneralMessage()">Send</button>
       </div>
     </section>
@@ -293,7 +299,12 @@
           placeholder="Enter user ID"
         />
 
-        <button onclick="sendFriendRequest()">Send Request</button>
+        <button
+          id="friendRequestButton"
+          onclick="sendFriendRequest()"
+        >
+          Send Request
+        </button>
       </div>
 
       <p id="friendRequestStatus" class="muted"></p>
@@ -378,10 +389,62 @@
       let selectedFriendName = "";
 
       let generalConnectionMode = null;
+      let matchedUserId = null;
+      let matchedUsername = null;
 
       // =========================================
       // COMMON HELPERS
       // =========================================
+      function clearRandomMatch() {
+        matchedUserId = null;
+        matchedUsername = null;
+        document.getElementById("addFriendBtn").disabled = true;
+      }
+
+      async function sendRandomFriendRequest() {
+  if (matchedUserId == null) {
+    addGeneralLog("You are not connected to a stranger.");
+    return;
+  }
+
+  const button = document.getElementById("addFriendBtn");
+  const token = getToken();
+
+  button.disabled = true;
+
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:8000/friends/requests/${matchedUserId}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      addGeneralLog(
+        `Friend request failed: ${
+          data.detail || "Unknown error"
+        }`
+      );
+      return;
+    }
+
+    addGeneralLog(
+      `Friend request sent to ${matchedUsername || "your stranger"}!`
+    );
+  } catch (error) {
+    console.error("Friend request error:", error);
+    addGeneralLog("Could not send the friend request.");
+  } finally {
+    // Re-enable to allow another attempt if the request failed.
+    button.disabled = matchedUserId == null;
+  }
+}
 
       function getToken() {
         return document.getElementById("token").value.trim();
@@ -591,6 +654,10 @@ function updatePrivateMessageStatus(messageId, status) {
           .getElementById("nextButton")
           .classList.toggle("hidden", mode !== "random");
 
+        if (mode !== "random") {
+          clearRandomMatch();
+        }
+
         document
           .getElementById("generalChatPanel")
           .classList.toggle("hidden", mode === "private");
@@ -601,6 +668,7 @@ function updatePrivateMessageStatus(messageId, status) {
 
         if (mode === "private") {
           if (generalSocket) {
+            clearRandomMatch();
             generalSocket.close();
             generalSocket = null;
           }
@@ -633,6 +701,10 @@ function updatePrivateMessageStatus(messageId, status) {
           return;
         }
 
+        if (mode !== "random") {
+          clearRandomMatch();
+        }
+
         if (generalSocket) {
           generalSocket.close();
           generalSocket = null;
@@ -661,42 +733,53 @@ function updatePrivateMessageStatus(messageId, status) {
 
           url =
             `ws://127.0.0.1:8000/ws/room/` +
-            `${encodeURIComponent(room)}/` +
-            `${encodeURIComponent(username)}` +
+            `${encodeURIComponent(room)}` +
             `?token=${encodeURIComponent(token)}`;
         } else if (mode === "random") {
           url =
-            `ws://127.0.0.1:8000/ws/random/` +
-            `${encodeURIComponent(username)}`;
+            `ws://127.0.0.1:8000/ws/random` +
+            `?token=${encodeURIComponent(token)}`;
         }
 
         generalConnectionMode = mode;
 
         addGeneralLog(`Connecting to ${mode} chat...`);
 
-        generalSocket = new WebSocket(url);
+        const socket = new WebSocket(url);
+        generalSocket = socket;
 
-        generalSocket.onopen = () => {
+        socket.onopen = () => {
           setGeneralStatus(`Connected: ${mode}`, true);
           addGeneralLog(`Connected to ${mode} chat.`);
         };
 
-        generalSocket.onmessage = (event) => {
+        socket.onmessage = (event) => {
+          if (generalSocket !== socket) {
+            return;
+          }
           handleGeneralMessage(event.data);
         };
 
-        generalSocket.onerror = (error) => {
+        socket.onerror = (error) => {
+          if (generalSocket !== socket) {
+            return;
+          }
           console.error("General WebSocket error:", error);
 
           addGeneralLog("WebSocket error. Check your FastAPI terminal.");
         };
 
-        generalSocket.onclose = (event) => {
-          if (generalSocket && generalSocket.readyState === WebSocket.CLOSED) {
+        socket.onclose = (event) => {
+          if (generalSocket === socket) {
             setGeneralStatus(`Disconnected (${event.code})`);
+            generalSocket = null;
+            if (mode === "random") {
+              clearRandomMatch();
+              document.getElementById("generalLog").textContent = "";
+            } else {
+              addGeneralLog(`Connection closed (${event.code}).`);
+            }
           }
-
-          addGeneralLog(`Connection closed (${event.code}).`);
         };
       }
 
@@ -720,7 +803,21 @@ function updatePrivateMessageStatus(messageId, status) {
         }
 
         console.log("General WebSocket received:", data);
+        if (data.type === "matched") {
+          matchedUserId = data.partner_user_id ?? null;
+          matchedUsername = data.partner_username ?? null;
 
+          document.getElementById("addFriendBtn").disabled =
+            matchedUserId == null;
+          addGeneralLog(`Connected to ${matchedUsername || "a stranger"}.`);
+          return;
+        } else if (data.type === "friend_request_received") {
+          addGeneralLog(
+            `Friend request received from ${data.sender_username || "a user"}.`,
+          );
+          loadIncomingRequests();
+          return;
+        }
         if (data.type === "message") {
           addGeneralLog(
             `[${data.timestamp || ""}] ` +
@@ -791,7 +888,7 @@ function updatePrivateMessageStatus(messageId, status) {
             }),
           );
 
-          addGeneralLog(`You: ${content}`);
+          //addGeneralLog(`You: ${content}`);
         } else if (mode === "random") {
           generalSocket.send(
             JSON.stringify({
@@ -807,11 +904,17 @@ function updatePrivateMessageStatus(messageId, status) {
       }
 
       function disconnectChat() {
+        const wasRandomChat = generalConnectionMode === "random";
+
         if (generalSocket) {
           generalSocket.close();
           generalSocket = null;
         }
 
+        clearRandomMatch();
+        if (wasRandomChat) {
+          document.getElementById("generalLog").textContent = "";
+        }
         setGeneralStatus("Disconnected");
       }
 
@@ -836,12 +939,18 @@ function updatePrivateMessageStatus(messageId, status) {
         );
 
         const status = document.getElementById("friendRequestStatus");
+        const button = document.getElementById("friendRequestButton");
 
         if (!Number.isInteger(receiverId) || receiverId <= 0) {
           status.textContent = "Enter a valid user ID.";
           return;
         }
 
+        if (button.disabled) {
+          return;
+        }
+
+        button.disabled = true;
         try {
           const result = await apiRequest(`/friends/requests/${receiverId}`, {
             method: "POST",
@@ -852,6 +961,8 @@ function updatePrivateMessageStatus(messageId, status) {
           document.getElementById("friendUserId").value = "";
         } catch (error) {
           status.textContent = `Error: ${error.message}`;
+        } finally {
+          button.disabled = false;
         }
       }
 

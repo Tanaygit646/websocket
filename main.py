@@ -29,12 +29,12 @@ app.add_middleware(
 )
 
 app.include_router(room_router)
-app.include_router(chat_router)
 app.include_router(random_chat_router)
+app.include_router(chat_router)
 app.include_router(auth_router)
 app.include_router(friends_router)
 app.include_router(private_chat_router)
 
 @app.get("/")
 async def welcome():
-    return {"message": "WebSocket server running. See /ws/{client_id}, /ws/room/{room_id}/{client_id}, /ws/random/{client_id}"}
+    return {"message": "WebSocket server running. See /ws/{client_id}, /ws/room/{room_id}, /ws/random"}

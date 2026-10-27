@@ -1,36 +1,64 @@
-from .randomChatManager import RandomMatchManager
+# random_chat/router.py
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from .randomChatManager import random_match
 from .schemas import RandomMessage
-import json
+
+from auth.security import authenticate_websocket
+from database.database import SessionLocal
+from database.models import User
 
 router = APIRouter()
 
-random_match = RandomMatchManager()
 
-@router.websocket("/ws/random/{client_id}")
-async def random_chat(websocket: WebSocket, client_id: str):
-    await random_match.connect_and_match(websocket, client_id)
+@router.websocket("/ws/random")
+async def random_chat(websocket: WebSocket):
+    token = websocket.query_params.get("token")
+
+    if not token:
+        await websocket.close(code=1008)
+        return
+
+    user_id = await authenticate_websocket(websocket, token)
+
+    if user_id is None:
+        return
+
+    db = SessionLocal()
+
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+
+        if user is None:
+            await websocket.close(code=1008)
+            return
+
+        username = user.username
+
+    finally:
+        db.close()
+
+    await random_match.connect_and_match(
+        websocket=websocket,
+        user_id=user_id,
+        username=username,
+    )
+
     try:
         while True:
-            raw_data = await websocket.receive_text()
+            data = await websocket.receive_json()
+
             try:
-                data = json.loads(raw_data)
+                message = RandomMessage(**data)
+            except Exception:
+                await websocket.send_json({
+                    "type": "error",
+                    "message": "Invalid message format.",
+                })
+                continue
 
-            except json.JSONDecodeError:
-                data = {
-                    "type": "message",
-                    "content": raw_data
-                }
-            if isinstance(data, str):
-                data = {
-                    "type": "message",
-                    "content": data
-                }
-
-            message = RandomMessage(**data)
-
-            await random_match.relay(client_id, message)
+            await random_match.relay(user_id, message)
 
     except WebSocketDisconnect:
-
-        await random_match.disconnect(client_id)
+        await random_match.disconnect(user_id, websocket)

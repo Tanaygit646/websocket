@@ -3,11 +3,12 @@ from sqlalchemy.orm import Session
 from database.database import get_db
 from database.models import User,FriendRequest
 from auth.dependencies import get_current_user
+from random_chat.randomChatManager import random_match
 
 router = APIRouter(prefix="/friends",tags=["Friends"])
 
 @router.post("/requests/{receiver_id}")
-def send_friend_request(receiver_id:int , db:Session=Depends(get_db),current_user:User = Depends(get_current_user)):
+async def send_friend_request(receiver_id:int , db:Session=Depends(get_db),current_user:User = Depends(get_current_user)):
     if receiver_id==current_user.id:
         raise HTTPException(
             status_code=400,
@@ -23,14 +24,21 @@ def send_friend_request(receiver_id:int , db:Session=Depends(get_db),current_use
     existing_request = (
         db.query(FriendRequest).
         filter(
-        (
-            (FriendRequest.sender_id==current_user.id)
-            & (FriendRequest.receiver_id==receiver_id)
-        ) |
-        (
-            (FriendRequest.sender_id ==receiver_id)
-            & (FriendRequest.receiver_id ==current_user.id)
-        )).first()
+            (
+                (
+                    (FriendRequest.sender_id == current_user.id)
+                    & (FriendRequest.receiver_id == receiver_id)
+                )
+                |
+                (
+                    (FriendRequest.sender_id == receiver_id)
+                    & (FriendRequest.receiver_id == current_user.id)
+                )
+            )
+            & (FriendRequest.status.in_(("pending", "accepted")))
+        )
+        .order_by(FriendRequest.id.desc())
+        .first()
     )
     if existing_request:
         if existing_request.status == "accepted":
@@ -41,12 +49,8 @@ def send_friend_request(receiver_id:int , db:Session=Depends(get_db),current_use
         if existing_request.status == "pending":
             raise HTTPException(
                 status_code=400,
-                detail="A pending friend request"
+                detail="A pending friend request already exists"
             )
-        raise HTTPException(
-            status_code=400,
-            detail="A previous request exists; handle it before sending another"
-        )
     request = FriendRequest(
         sender_id = current_user.id,
         receiver_id = receiver_id,
@@ -55,6 +59,17 @@ def send_friend_request(receiver_id:int , db:Session=Depends(get_db),current_use
     db.add(request)
     db.commit()
     db.refresh(request)
+
+    await random_match.notify_user(
+        receiver_id,
+        {
+            "type": "friend_request_received",
+            "request_id": request.id,
+            "sender_id": current_user.id,
+            "sender_username": current_user.username,
+            "message": f"{current_user.username} sent you a friend request.",
+        },
+    )
 
     return{
         "message":"Friend request sent successfully",
