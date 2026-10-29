@@ -11,6 +11,7 @@ from database.database import engine,Base
 from database import models
 from auth.router import router as auth_router
 from private_chat.router import router as private_chat_router
+from chat.presence_router import router as presenceRouter
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
@@ -34,6 +35,7 @@ app.include_router(chat_router)
 app.include_router(auth_router)
 app.include_router(friends_router)
 app.include_router(private_chat_router)
+app.include_router(presenceRouter)
 
 @app.get("/")
 async def welcome():

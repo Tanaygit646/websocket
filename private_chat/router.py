@@ -15,6 +15,7 @@ from database.database import SessionLocal
 from auth.security import authenticate_websocket
 
 from private_chat.connection_manager import private_connection_manager
+from chat.online_manager import online_manager
 
 router = APIRouter(prefix="/private",tags=["Private Chat"])
 
@@ -203,8 +204,9 @@ async def private_chat_websocket(websocket: WebSocket):
         return
     #Register this user's WebSocket connection.
     await private_connection_manager.connect(user_id, websocket)
-    await deliver_pending_messages(user_id, websocket)
+    online_manager.register(user_id, websocket)
     try:
+        await deliver_pending_messages(user_id, websocket)
         while True:
             #Receive a JSON message from the client.
             data = await websocket.receive_json()
@@ -453,6 +455,7 @@ async def private_chat_websocket(websocket: WebSocket):
     finally:
         #Remove this connection when the user disconnects.
         private_connection_manager.disconnect(user_id, websocket)
+        online_manager.disconnect(user_id, websocket)
 
 
 async def deliver_pending_messages(user_id:int,websocket:WebSocket):

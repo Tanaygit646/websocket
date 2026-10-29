@@ -144,6 +144,32 @@
           width: 100%;
         }
       }
+      .presence-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 8px;
+    font-size: 13px;
+}
+
+.presence-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.presence-dot.online {
+    background: #22c55e;
+}
+
+.presence-dot.offline {
+    background: #9ca3af;
+}
+
+.presence-dot.unknown {
+    background: #9ca3af;
+}
     </style>
   </head>
 
@@ -381,6 +407,7 @@
 
       let generalSocket = null;
       let privateSocket = null;
+      let presenceRefreshTimer = null;
       const pendingReadAcknowledgements = new Set();
       const inFlightReadAcknowledgements = new Set();
       const privateMessageElements = new Map();
@@ -622,6 +649,13 @@ function updatePrivateMessageStatus(messageId, status) {
 
           await loadFriends();
           await loadIncomingRequests();
+
+          if (presenceRefreshTimer === null) {
+            presenceRefreshTimer = window.setInterval(
+              refreshFriendsPresence,
+              5000,
+            );
+          }
         } catch (error) {
           status.textContent = `Authentication failed: ${error.message}`;
         }
@@ -631,6 +665,11 @@ function updatePrivateMessageStatus(messageId, status) {
         document.getElementById("token").value = "";
 
         document.getElementById("accountStatus").textContent = "Token cleared.";
+
+        if (presenceRefreshTimer !== null) {
+          window.clearInterval(presenceRefreshTimer);
+          presenceRefreshTimer = null;
+        }
 
         disconnectPrivateChat();
       }
@@ -879,7 +918,7 @@ function updatePrivateMessageStatus(messageId, status) {
             }),
           );
 
-          addGeneralLog(`You → ${receiver}: ${content}`);
+        addGeneralLog(`You → ${receiver}: ${content}`);
         } else if (mode === "room") {
           generalSocket.send(
             JSON.stringify({
@@ -1063,6 +1102,42 @@ function updatePrivateMessageStatus(messageId, status) {
       // =========================================
       // LOAD FRIENDS
       // =========================================
+      async function refreshFriendsPresence() {
+        const rows = document.querySelectorAll(
+          "#friendsList [data-friend-id]",
+        );
+
+        if (rows.length === 0) {
+          return;
+        }
+
+        try {
+          const result = await apiRequest("/presence/online");
+
+          if (!Array.isArray(result?.online_user_ids)) {
+            throw new Error("Presence response did not contain online_user_ids.");
+          }
+
+          const onlineUserIds = new Set(result.online_user_ids.map(Number));
+
+          rows.forEach((row) => {
+            const userId = Number(row.dataset.friendId);
+            const isOnline = onlineUserIds.has(userId);
+            const dot = row.querySelector(".presence-dot");
+            const statusText = row.querySelector(".presence-text");
+
+            dot.className = `presence-dot ${isOnline ? "online" : "offline"}`;
+            statusText.textContent = isOnline ? "Online" : "Offline";
+          });
+        } catch (error) {
+          console.error("Could not refresh friend presence:", error);
+
+          rows.forEach((row) => {
+            row.querySelector(".presence-dot").className = "presence-dot unknown";
+            row.querySelector(".presence-text").textContent = "Unavailable";
+          });
+        }
+      }
 
       async function loadFriends() {
         const container = document.getElementById("friendsList");
@@ -1113,12 +1188,30 @@ function updatePrivateMessageStatus(messageId, status) {
             const row = document.createElement("div");
 
             row.className = "list-item";
+            if (friendId != null) {
+              row.dataset.friendId = String(friendId);
+            }
 
             const label = document.createElement("span");
+            label.textContent = `${friendName} (ID: ${friendId ?? "Unknown"})`;
 
-            label.textContent = `${friendName} (ID: ${friendId ?? "Unknown"}) `;
+            const presence = document.createElement("span");
+            presence.className = "presence-indicator";
 
-            row.appendChild(label);
+            const dot = document.createElement("span");
+            dot.className = "presence-dot offline";
+
+            const statusText = document.createElement("span");
+            statusText.className = "presence-text";
+            statusText.textContent = "Checking...";
+
+            presence.append(dot, statusText);
+            row.append(label, presence);
+
+            if (friendId == null) {
+              dot.className = "presence-dot unknown";
+              statusText.textContent = "Unknown";
+            }
 
             const openButton = document.createElement("button");
 
@@ -1167,6 +1260,8 @@ function updatePrivateMessageStatus(messageId, status) {
             row.appendChild(openButton);
             container.appendChild(row);
           });
+
+          await refreshFriendsPresence();
         } catch (error) {
           container.textContent = `Could not load friends: ${error.message}`;
         }

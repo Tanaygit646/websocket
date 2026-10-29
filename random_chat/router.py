@@ -8,6 +8,7 @@ from .schemas import RandomMessage
 from auth.security import authenticate_websocket
 from database.database import SessionLocal
 from database.models import User
+from chat.online_manager import online_manager
 
 router = APIRouter()
 
@@ -44,6 +45,7 @@ async def random_chat(websocket: WebSocket):
         user_id=user_id,
         username=username,
     )
+    online_manager.register(user_id, websocket)
 
     try:
         while True:
@@ -61,4 +63,7 @@ async def random_chat(websocket: WebSocket):
             await random_match.relay(user_id, message)
 
     except WebSocketDisconnect:
+        pass
+    finally:
         await random_match.disconnect(user_id, websocket)
+        online_manager.disconnect(user_id, websocket)

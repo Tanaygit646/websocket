@@ -5,6 +5,7 @@ from .schemas import RoomMessage
 from auth.security import authenticate_websocket
 from database.database import SessionLocal
 from database.models import User
+from chat.online_manager import online_manager
 
 router = APIRouter()
 room_manager = RoomManager()
@@ -49,15 +50,17 @@ async def room_chat(websocket: WebSocket, room_id: str):
         await websocket.close(code=1008)
         return
 
-    await room_manager.broadcast_room(
-        room_id,
-        {
-            "type": "system",
-            "message": f"🟢 {username} has joined '{room_id}'",
-        },
-    )
+    online_manager.register(user_id, websocket)
 
     try:
+        await room_manager.broadcast_room(
+            room_id,
+            {
+                "type": "system",
+                "message": f"🟢 {username} has joined '{room_id}'",
+            },
+        )
+
         while True:
             data = await websocket.receive_json()
 
@@ -83,7 +86,10 @@ async def room_chat(websocket: WebSocket, room_id: str):
             )
 
     except WebSocketDisconnect:
+        pass
+    finally:
         room_manager.leave_room(room_id, username, websocket)
+        online_manager.disconnect(user_id, websocket)
 
         await room_manager.broadcast_room(
             room_id,
