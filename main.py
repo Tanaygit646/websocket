@@ -14,7 +14,27 @@ from private_chat.router import router as private_chat_router
 from chat.presence_router import router as presenceRouter
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI()
+#scalable
+from core.redis import connect_redis,close_redis,get_redis
+from contextlib import asynccontextmanager
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await connect_redis()
+
+    try:
+        yield 
+    finally:
+        await close_redis()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -40,3 +60,11 @@ app.include_router(presenceRouter)
 @app.get("/")
 async def welcome():
     return {"message": "WebSocket server running. See /ws/{client_id}, /ws/room/{room_id}, /ws/random"}
+
+@app.get("/health/redis")
+async def redis_health():
+    redis_client=get_redis()
+    await redis_client.ping()
+    return{
+        "redis":"connected"
+    }
