@@ -10,7 +10,8 @@ async def connect_redis():
     global redis_client
     redis_client=from_url(
         REDIS_URL,
-        decode_responses = True
+        decode_responses = True,
+        max_connections=20
     )
     await redis_client.ping()
 
