@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 #scalable
 from core.redis import connect_redis,close_redis,get_redis
+from core.pubsub import redis_pubsub
 from contextlib import asynccontextmanager
 import logging
 
@@ -29,9 +30,13 @@ async def lifespan(app: FastAPI):
     await connect_redis()
 
     try:
+        await redis_pubsub.start()
         yield 
     finally:
-        await close_redis()
+        try:
+            await redis_pubsub.stop()
+        finally:
+            await close_redis()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -43,7 +48,10 @@ app.add_middleware(
         "http://localhost:5500",
         "http://127.0.0.1:5501",
         "http://localhost:5501",
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
     ],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

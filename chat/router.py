@@ -3,6 +3,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from chat.connection_manager import ConnectionManager
 from chat.message_handler import MessageHandler
 from chat.online_manager import online_manager
+from chat.presence_service import PresenceSession, presence_service
 from auth.security import authenticate_websocket
 from database.database import SessionLocal
 from database.models import User
@@ -57,10 +58,10 @@ async def websocket_connection(
     # 5. Register the authenticated user as online
     # The global manager has already accepted this WebSocket.
     online_manager.register(user_id, websocket)
-    print("Online user id:",user_id)
-    print("Online user ids:",online_manager.get_online_user_ids())
 
+    presence_session: PresenceSession | None = None
     try:
+        presence_session = await presence_service.connect(user_id)
         while True:
             message = await websocket.receive_json()
             await message_handler.handle(client_id, message)
@@ -70,5 +71,9 @@ async def websocket_connection(
 
     finally:
         # 6. Remove the connection from both managers
-        manager.disconnect(client_id)
-        online_manager.disconnect(user_id, websocket)
+        try:
+            if presence_session is not None:
+                await presence_service.disconnect(presence_session)
+        finally:
+            await manager.disconnect(client_id)
+            online_manager.disconnect(user_id, websocket)

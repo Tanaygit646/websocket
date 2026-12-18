@@ -16,12 +16,34 @@ from auth.security import authenticate_websocket
 
 from private_chat.connection_manager import private_connection_manager
 from chat.online_manager import online_manager
+from chat.presence_service import PresenceSession, presence_service
+from core.cache import get_cached_json, set_cached_json
+from core.redis import get_redis
 
 router = APIRouter(prefix="/private",tags=["Private Chat"])
 
 class MessageCreate(BaseModel):
     receiver_id:int
     content:str= Field(min_length=1 , max_length=5000)
+
+
+def private_message_cache_key(user_id: int, friend_id: int) -> str:
+    first_id, second_id = sorted((user_id, friend_id))
+    return f"cache:private:messages:{first_id}:{second_id}"
+
+
+def private_message_cache_version_key(user_id: int, friend_id: int) -> str:
+    first_id, second_id = sorted((user_id, friend_id))
+    return f"cache:private:messages:version:{first_id}:{second_id}"
+
+
+async def invalidate_private_message_cache(user_id: int, friend_id: int) -> None:
+    redis = get_redis()
+    version_key = private_message_cache_version_key(user_id, friend_id)
+    await redis.incr(version_key)
+    await redis.expire(version_key, 60)
+
+
 def are_friends(db: Session, user_id: int, friend_id: int) -> bool:
     friendship = (
         db.query(FriendRequest)
@@ -45,7 +67,7 @@ def are_friends(db: Session, user_id: int, friend_id: int) -> bool:
     return friendship is not None
 
 @router.post("/messages")
-def send_private_message(message:MessageCreate,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+async def send_private_message(message:MessageCreate,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
     if current_user.id==message.receiver_id:
         raise HTTPException(
             status_code=400,
@@ -98,6 +120,10 @@ def send_private_message(message:MessageCreate,db:Session=Depends(get_db),curren
     db.add(new_message)
     db.commit()
     db.refresh(new_message)
+    await invalidate_private_message_cache(
+        current_user.id,
+        message.receiver_id,
+    )
 
     return{
         "id":new_message.id,
@@ -108,7 +134,7 @@ def send_private_message(message:MessageCreate,db:Session=Depends(get_db),curren
     }
 
 @router.get("/messages/{friend_id}")
-def get_private_messages(
+async def get_private_messages(
     friend_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -157,6 +183,13 @@ def get_private_messages(
             detail="You can view messages only with accepted friends"
         )
 
+    version_key = private_message_cache_version_key(current_user.id, friend_id)
+    cache_version = await get_redis().get(version_key) or "0"
+    cache_key = f"{private_message_cache_key(current_user.id, friend_id)}:{cache_version}"
+    cached_messages = await get_cached_json(cache_key)
+    if cached_messages is not None:
+        return cached_messages
+
     # 4. Retrieve messages in both directions
     messages = (
         db.query(PrivateMessage)
@@ -178,7 +211,7 @@ def get_private_messages(
     )
 
     # 5. Return conversation history
-    return [
+    result = [
         {
             "id": message.id,
             "sender_id": message.sender_id,
@@ -189,6 +222,9 @@ def get_private_messages(
         }
         for message in messages
     ]
+    if (await get_redis().get(version_key) or "0") == cache_version:
+        await set_cached_json(cache_key, result, ttl_seconds=30)
+    return result
 
 logger = logging.getLogger(__name__)
 @router.websocket("/ws/private")
@@ -205,7 +241,9 @@ async def private_chat_websocket(websocket: WebSocket):
     #Register this user's WebSocket connection.
     await private_connection_manager.connect(user_id, websocket)
     online_manager.register(user_id, websocket)
+    presence_session: PresenceSession | None = None
     try:
+        presence_session = await presence_service.connect(user_id)
         await deliver_pending_messages(user_id, websocket)
         while True:
             #Receive a JSON message from the client.
@@ -239,6 +277,10 @@ async def private_chat_websocket(websocket: WebSocket):
                     if message.status=="sent":
                         message.status="delivered"
                         db.commit()
+                        await invalidate_private_message_cache(
+                            message.sender_id,
+                            user_id,
+                        )
                         print("MESSAGE STATUS UPDATED:", message.id, message.status)
 
                     await websocket.send_json({
@@ -305,6 +347,10 @@ async def private_chat_websocket(websocket: WebSocket):
 
                     db.commit()
                     db.refresh(message)
+                    await invalidate_private_message_cache(
+                        message.sender_id,
+                        user_id,
+                    )
                     logger.info(
                         "Committed read status for message %s: status=%s rows_updated=%s",
                         message.id,
@@ -418,6 +464,10 @@ async def private_chat_websocket(websocket: WebSocket):
                 db.add(new_message)
                 db.commit()
                 db.refresh(new_message)
+                await invalidate_private_message_cache(
+                    user_id,
+                    receiver_id,
+                )
 
                 # Prepare the message payload.
                 message_payload = {
@@ -454,8 +504,12 @@ async def private_chat_websocket(websocket: WebSocket):
 
     finally:
         #Remove this connection when the user disconnects.
-        private_connection_manager.disconnect(user_id, websocket)
-        online_manager.disconnect(user_id, websocket)
+        try:
+            if presence_session is not None:
+                await presence_service.disconnect(presence_session)
+        finally:
+            await private_connection_manager.disconnect(user_id, websocket)
+            online_manager.disconnect(user_id, websocket)
 
 
 async def deliver_pending_messages(user_id:int,websocket:WebSocket):

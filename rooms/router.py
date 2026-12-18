@@ -1,11 +1,12 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from .roomManager import room_manager as RoomManager
+from .roomManager import RoomManager
 from .schemas import RoomMessage
 from auth.security import authenticate_websocket
 from database.database import SessionLocal
 from database.models import User
 from chat.online_manager import online_manager
+from chat.presence_service import PresenceSession, presence_service
 
 router = APIRouter()
 room_manager = RoomManager()
@@ -44,15 +45,19 @@ async def room_chat(websocket: WebSocket, room_id: str):
     # Accept the connection only after authentication succeeds.
     await websocket.accept()
 
-    joined = await room_manager.join_room(room_id, username, websocket)
-
-    if not joined:
-        await websocket.close(code=1008)
-        return
-
-    online_manager.register(user_id, websocket)
+    joined = False
+    online_registered = False
+    presence_session: PresenceSession | None = None
 
     try:
+        joined = await room_manager.join_room(room_id, username, websocket)
+        if not joined:
+            await websocket.close(code=1008)
+            return
+
+        online_manager.register(user_id, websocket)
+        online_registered = True
+        presence_session = await presence_service.connect(user_id)
         await room_manager.broadcast_room(
             room_id,
             {
@@ -88,13 +93,20 @@ async def room_chat(websocket: WebSocket, room_id: str):
     except WebSocketDisconnect:
         pass
     finally:
-        room_manager.leave_room(room_id, username, websocket)
-        online_manager.disconnect(user_id, websocket)
-
-        await room_manager.broadcast_room(
-            room_id,
-            {
-                "type": "system",
-                "message": f"🔴 {username} has left '{room_id}'",
-            },
-        )
+        try:
+            if presence_session is not None:
+                await presence_service.disconnect(presence_session)
+        finally:
+            try:
+                if joined:
+                    await room_manager.leave_room(room_id, username, websocket)
+                    await room_manager.broadcast_room(
+                        room_id,
+                        {
+                            "type": "system",
+                            "message": f"🔴 {username} has left '{room_id}'",
+                        },
+                    )
+            finally:
+                if online_registered:
+                    online_manager.disconnect(user_id, websocket)

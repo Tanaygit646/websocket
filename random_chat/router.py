@@ -9,6 +9,7 @@ from auth.security import authenticate_websocket
 from database.database import SessionLocal
 from database.models import User
 from chat.online_manager import online_manager
+from chat.presence_service import PresenceSession, presence_service
 
 router = APIRouter()
 
@@ -40,14 +41,18 @@ async def random_chat(websocket: WebSocket):
     finally:
         db.close()
 
-    await random_match.connect_and_match(
+    connected = await random_match.connect_and_match(
         websocket=websocket,
         user_id=user_id,
         username=username,
     )
+    if not connected:
+        return
     online_manager.register(user_id, websocket)
+    presence_session: PresenceSession | None = None
 
     try:
+        presence_session = await presence_service.connect(user_id)
         while True:
             data = await websocket.receive_json()
 
@@ -60,10 +65,18 @@ async def random_chat(websocket: WebSocket):
                 })
                 continue
 
+            if message.type in {"next", "next_stranger"}:
+                await random_match.next_stranger(user_id)
+                continue
+
             await random_match.relay(user_id, message)
 
     except WebSocketDisconnect:
         pass
     finally:
-        await random_match.disconnect(user_id, websocket)
-        online_manager.disconnect(user_id, websocket)
+        try:
+            if presence_session is not None:
+                await presence_service.disconnect(presence_session)
+        finally:
+            await random_match.disconnect(user_id, websocket)
+            online_manager.disconnect(user_id, websocket)
