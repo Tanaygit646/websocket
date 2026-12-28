@@ -518,7 +518,7 @@ async def deliver_pending_messages(user_id:int,websocket:WebSocket):
         pending_messages = (
             db.query(PrivateMessage).
             filter(
-                PrivateMessage.id==user_id,PrivateMessage.status=="sent"
+                PrivateMessage.receiver_id==user_id,PrivateMessage.status=="sent"
             ).
             order_by(
                 PrivateMessage.created_at,PrivateMessage.id
