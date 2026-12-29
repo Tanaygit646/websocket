@@ -530,7 +530,7 @@ async def deliver_pending_messages(user_id:int,websocket:WebSocket):
                 "id":messages.id,
                 "sender_id":messages.sender_id,
                 "receiver_id":messages.receiver_id,
-                "created_at":messages.created_at,
+                "created_at": messages.created_at.isoformat() if messages.created_at else None, #.isoformat() converts the datetime into a JSON-compatible string.
                 "content":messages.content
             })
     except Exception:
