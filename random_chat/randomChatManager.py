@@ -131,17 +131,23 @@ class RandomMatchManager:
     """
 
     HEARTBEAT_SCRIPT = """
-    if redis.call('GET', KEYS[1]) ~= ARGV[1] then
-        return 0
-    end
-    redis.call('EXPIRE', KEYS[1], ARGV[2])
-    redis.call('EXPIRE', KEYS[2], ARGV[2])
-    if redis.call('EXISTS', KEYS[3]) == 1 then
-        redis.call('EXPIRE', KEYS[3], ARGV[3])
-    end
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+    return 0
+end
+
+redis.call('EXPIRE', KEYS[1], ARGV[2])
+redis.call('EXPIRE', KEYS[2], ARGV[2])
+
+if redis.call('EXISTS', KEYS[3]) == 1 then
+    redis.call('EXPIRE', KEYS[3], ARGV[3])
+end
+
+if redis.call('ZSCORE', KEYS[4], ARGV[1]) then
     redis.call('EXPIRE', KEYS[4], tonumber(ARGV[2]) * 2)
-    return 1
-    """
+end
+
+return 1
+"""
 
     def __init__(self) -> None:
         self.connections: dict[int, WebSocket] = {}
@@ -404,10 +410,11 @@ class RandomMatchManager:
                 await asyncio.sleep(self.HEARTBEAT_INTERVAL)
                 alive = await get_redis().eval(
                     self.HEARTBEAT_SCRIPT,
-                    3,
+                    4,
                     f"{self.KEY_PREFIX}user:{user_id}",
                     f"{self.KEY_PREFIX}connection:{connection_id}",
                     f"{self.KEY_PREFIX}match:{connection_id}",
+                    f"{self.KEY_PREFIX}waiting",
                     connection_id,
                     self.CONNECTION_TTL,
                     self.MATCH_TTL,

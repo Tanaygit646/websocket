@@ -508,7 +508,6 @@ function App() {
       );
       if (!own && Number.isInteger(Number(data.id))) {
         socket.send(JSON.stringify({ type: "delivery_ack", message_id: Number(data.id) }));
-        socket.send(JSON.stringify({ type: "read_ack", message_id: Number(data.id) }));
       }
     } else if (data.type === "message_saved") {
       if (data.message) {

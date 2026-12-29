@@ -229,7 +229,7 @@ class RedisPubSub:
             raise
 
 
-# redis_pubsub = RedisPubSub()
+redis_pubsub = RedisPubSub()
 
 #           FASTAPI STARTUP
 #                 |
